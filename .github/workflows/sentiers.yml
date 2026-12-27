@@ -14,13 +14,17 @@ jobs:
       - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool
       - name: Télécharger et ne garder que les itinéraires
         run: |
-          mkdir -p garde
-          for z in france switzerland italy/nord-ovest belgium luxembourg andorra monaco germany/baden-wuerttemberg germany/rheinland-pfalz germany/saarland spain/cataluna spain/aragon spain/navarra spain/pais-vasco; do
+          mkdir -p garde; Z="france switzerland italy/nord-ovest belgium luxembourg andorra monaco germany/baden-wuerttemberg germany/rheinland-pfalz germany/saarland spain/cataluna spain/aragon spain/navarra spain/pais-vasco"; total=0; fait=0
+          poids() { curl -sIL --retry 3 "https://download.geofabrik.de/europe/$1-latest.osm.pbf" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print int(n/1000000)+1}'; }
+          for z in $Z; do total=$((total + $(poids $z))); done
+          for z in $Z; do
+            p=$(poids $z); echo "[$((fait * 100 / total)) %] $z, $p Mo"
             f=garde/$(echo $z | tr / _).osm.pbf
             curl -fsSL --retry 4 --retry-delay 20 -o brut.osm.pbf "https://download.geofabrik.de/europe/$z-latest.osm.pbf"
             osmium tags-filter brut.osm.pbf r/route=hiking,foot,walking,bicycle,mtb -o "$f" --overwrite
-            rm brut.osm.pbf; ls -l "$f"
+            rm brut.osm.pbf; fait=$((fait + p))
           done
+          echo "[100 %] tous les pays sont là"
       - name: Fabriquer les cases
         run: |
           osmium merge garde/*.osm.pbf -o tout.osm.pbf
