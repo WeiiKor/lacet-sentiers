@@ -1,0 +1,36 @@
+name: Sentiers
+on:
+  schedule: [{ cron: '20 3 * * 1' }]
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: sentiers, cancel-in-progress: false }
+jobs:
+  faire:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    environment: { name: github-pages, url: '${{ steps.p.outputs.page_url }}' }
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -q && sudo apt-get install -yq osmium-tool
+      - name: Télécharger et ne garder que les itinéraires
+        run: |
+          mkdir -p garde
+          for z in france switzerland italy/nord-ovest belgium luxembourg andorra monaco germany/baden-wuerttemberg germany/rheinland-pfalz germany/saarland spain/cataluna spain/aragon spain/navarra spain/pais-vasco; do
+            f=garde/$(echo $z | tr / _).osm.pbf
+            curl -fsSL --retry 4 --retry-delay 20 -o brut.osm.pbf "https://download.geofabrik.de/europe/$z-latest.osm.pbf"
+            osmium tags-filter brut.osm.pbf r/route=hiking,foot,walking,bicycle,mtb -o "$f" --overwrite
+            rm brut.osm.pbf; ls -l "$f"
+          done
+      - name: Fabriquer les cases
+        run: |
+          osmium merge garde/*.osm.pbf -o tout.osm.pbf
+          osmium add-locations-to-ways tout.osm.pbf -o tout.opl
+          ls -l tout.opl; rm -r garde
+          perl sentiers.pl tout.opl site -5.3,41.2,9.8,51.3 FR "France et frontières"
+          test "$(ls site/9/*/*.json | wc -l)" -gt 300
+          cp README.md site/; du -sh site
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: site }
+      - id: p
+        uses: actions/deploy-pages@v4
